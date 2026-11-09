@@ -210,8 +210,12 @@ export const create = async (data, requester, ip) => {
 export const update = async (id, data, requester, ip) => {
   const existing = await findById(id);
 
-  if (existing.status !== STATUS.PENDIENTE && existing.status !== STATUS.ACLARACION_SOLICITADA) {
-    throw createError(`Solo se pueden editar registros en estado PENDIENTE o ACLARACIÓN_SOLICITADA. Estado actual: ${existing.status}`, 409);
+  // Editable por el admin: pendiente, en aclaración o rechazado (para corregir
+  // errores de digitación). Al editar un rechazado vuelve a PENDIENTE y la
+  // jefatura lo revisa de nuevo.
+  const EDITABLE = [STATUS.PENDIENTE, STATUS.ACLARACION_SOLICITADA, STATUS.RECHAZADO];
+  if (!EDITABLE.includes(existing.status)) {
+    throw createError(`Solo se pueden editar registros en estado PENDIENTE, ACLARACIÓN SOLICITADA o RECHAZADO. Estado actual: ${existing.status}`, 409);
   }
 
   const { date, startTime, endTime, overtimeType, costCenterId } = data;
@@ -260,8 +264,13 @@ export const cancel = async (id, cancellationReason, requester, ip) => {
   const existing = await findById(id);
   checkAccess(existing, requester);
 
-  if ([STATUS.ANULADO, STATUS.RECHAZADO].includes(existing.status)) {
-    throw createError(`El registro ya está ${existing.status.toLowerCase()}`, 409);
+  if (existing.status === STATUS.ANULADO) {
+    throw createError('El registro ya está anulado', 409);
+  }
+  // Un rechazado sí puede anularse (p. ej. para eliminar un error de digitación),
+  // pero solo por jefatura o administrador.
+  if (existing.status === STATUS.RECHAZADO && requester.role === ROLES.FUNCIONARIO) {
+    throw createError('Un registro rechazado solo puede ser anulado por la jefatura o administrador', 403);
   }
   if (existing.status === STATUS.APROBADO && requester.role === ROLES.FUNCIONARIO) {
     throw createError('Un registro aprobado solo puede ser anulado por la jefatura o administrador', 403);

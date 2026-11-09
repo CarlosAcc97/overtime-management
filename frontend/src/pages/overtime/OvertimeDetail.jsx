@@ -86,7 +86,7 @@ export default function OvertimeDetail() {
     </div>
   );
 
-  const canEdit   = user.role === 'administrador' && ['PENDIENTE', 'ACLARACION_SOLICITADA'].includes(record.status);
+  const canEdit   = user.role === 'administrador' && ['PENDIENTE', 'ACLARACION_SOLICITADA', 'RECHAZADO'].includes(record.status);
   const canDelete = user.role === 'administrador' && record.status === 'ANULADO';
   const needsClarification = record.status === 'ACLARACION_SOLICITADA';
 

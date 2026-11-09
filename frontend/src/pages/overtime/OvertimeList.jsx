@@ -325,8 +325,13 @@ export default function OvertimeList() {
   const records    = data?.data ?? [];
   const pagination = data?.pagination;
 
-  const canEdit   = (r) => ['PENDIENTE', 'ACLARACION_SOLICITADA'].includes(r.status);
-  const canCancel = (r) => !['ANULADO', 'RECHAZADO'].includes(r.status);
+  const canEdit   = (r) => ['PENDIENTE', 'ACLARACION_SOLICITADA', 'RECHAZADO'].includes(r.status);
+  const canCancel = (r) => {
+    if (r.status === 'ANULADO') return false;
+    // Un rechazado puede anularse, pero solo admin/jefatura (p. ej. errores de digitación)
+    if (r.status === 'RECHAZADO') return ['administrador', 'jefatura'].includes(user?.role);
+    return true;
+  };
 
   const alertColor = (level) => {
     if (level === 1) return 'border-l-4 border-l-amber-400';
