@@ -298,9 +298,19 @@ router.get('/trend-by', onlyJefaturaOrAdmin, async (req, res) => {
   const { id: userId, role } = req.user;
   const period     = req.query.period || 'mes';
   const groupBy    = req.query.groupBy === 'department' ? 'department' : 'costCenter';
+  const departmentId = req.query.departmentId ? parseInt(req.query.departmentId) : null;
   const teamFilter = await getUserScope(userId, role);
   const periods    = billingPeriodsList(period);
   const exclude    = notInArray(overtimeRecords.status, [STATUS.RECHAZADO, STATUS.ANULADO]);
+
+  // Filtro opcional por departamento (para ver el corte de centros de costo de
+  // un solo departamento). Se resuelven sus funcionarios una sola vez.
+  let deptUserIds = null;
+  if (departmentId) {
+    const deptUsers = await db.select({ id: users.id }).from(users).where(eq(users.departmentId, departmentId));
+    deptUserIds = deptUsers.map(u => u.id);
+    if (deptUserIds.length === 0) return ok(res, { trend: [], groups: [] });
+  }
 
   // Catálogo de etiquetas del grupo elegido
   const labelMap = {};
@@ -316,7 +326,9 @@ router.get('/trend-by', onlyJefaturaOrAdmin, async (req, res) => {
   const periodRows  = [];
   const groupTotals = {};
   for (const p of periods) {
-    const base  = and(gte(overtimeRecords.date, p.start), lte(overtimeRecords.date, p.end), exclude);
+    const conds = [gte(overtimeRecords.date, p.start), lte(overtimeRecords.date, p.end), exclude];
+    if (deptUserIds) conds.push(inArray(overtimeRecords.userId, deptUserIds));
+    const base  = and(...conds);
     const where = teamFilter.length ? and(...teamFilter, base) : base;
 
     const rows = groupBy === 'department'

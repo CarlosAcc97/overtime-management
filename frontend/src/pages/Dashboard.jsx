@@ -6,6 +6,7 @@ import {
 } from 'recharts';
 import * as dashboardService from '@/services/dashboard.service';
 import { getSystemConfig } from '@/services/users.service';
+import { getDepartments } from '@/services/reports.service';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { PageLoader } from '@/components/common/LoadingSpinner';
@@ -293,6 +294,7 @@ export default function Dashboard() {
 
   const [period, setPeriod] = useState('mes');
   const [trendGroupBy, setTrendGroupBy] = useState('costCenter');
+  const [trendDept, setTrendDept] = useState(''); // filtro de departamento (vista centro de costo)
 
   const monthOptions = useMemo(() => buildMonthOptions(18), []);
   const [analysisMonth, setAnalysisMonth] = useState(() => monthOptions[0]?.value);
@@ -329,13 +331,25 @@ export default function Dashboard() {
     enabled: isJefaturaOrAdmin && !isMonthMode,
   });
 
+  // Filtro por departamento aplica solo en la vista "por centro de costo"
+  const activeTrendDept = trendGroupBy === 'costCenter' ? trendDept : '';
   const { data: trendBySeries } = useQuery({
-    queryKey: ['dashboard-trend-by', period, trendGroupBy],
-    queryFn: () => dashboardService.getTrendBy(period, trendGroupBy),
+    queryKey: ['dashboard-trend-by', period, trendGroupBy, activeTrendDept],
+    queryFn: () => dashboardService.getTrendBy(period, trendGroupBy, activeTrendDept || undefined),
     enabled: isJefaturaOrAdmin && !isMonthMode,
   });
   const trendBy       = trendBySeries?.trend  ?? [];
   const trendByGroups = trendBySeries?.groups ?? [];
+
+  const { data: departmentsList = [] } = useQuery({
+    queryKey: ['dashboard-departments'],
+    queryFn: getDepartments,
+    enabled: isJefaturaOrAdmin,
+    staleTime: 5 * 60 * 1000,
+  });
+  const trendDeptName = activeTrendDept
+    ? departmentsList.find(d => String(d.id) === String(activeTrendDept))?.name
+    : null;
 
   // Análisis de un mes específico
   const { data: monthData, isLoading: monthLoading } = useQuery({
@@ -590,17 +604,36 @@ export default function Dashboard() {
           {/* Evolución por grupo (centro de costo o departamento) */}
           <Card>
             <ChartHeader
-              title={`Evolución por ${trendGroupBy === 'department' ? 'departamento' : 'centro de costo'}`}
+              title={
+                trendGroupBy === 'department'
+                  ? 'Evolución por departamento'
+                  : `Evolución por centro de costo${trendDeptName ? ` — ${trendDeptName}` : ''}`
+              }
             >
-              <Select value={trendGroupBy} onValueChange={setTrendGroupBy}>
-                <SelectTrigger className="w-[190px] h-8 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="costCenter">Por centro de costo</SelectItem>
-                  <SelectItem value="department">Por departamento</SelectItem>
-                </SelectContent>
-              </Select>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                {trendGroupBy === 'costCenter' && (
+                  <Select value={trendDept || '_all_'} onValueChange={(v) => setTrendDept(v === '_all_' ? '' : v)}>
+                    <SelectTrigger className="w-[210px] h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="_all_">Todos los departamentos</SelectItem>
+                      {departmentsList.map((d) => (
+                        <SelectItem key={d.id} value={String(d.id)}>{d.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+                <Select value={trendGroupBy} onValueChange={setTrendGroupBy}>
+                  <SelectTrigger className="w-[190px] h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="costCenter">Por centro de costo</SelectItem>
+                    <SelectItem value="department">Por departamento</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </ChartHeader>
             <CardContent>
               {trendBy.length === 0 || trendByGroups.length === 0 ? (

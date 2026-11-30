@@ -15,8 +15,10 @@ export const getByCostCenter = async (period = 'mes') => {
   return data.data.byCostCenter;
 };
 
-export const getTrendBy = async (period = 'mes', groupBy = 'costCenter') => {
-  const { data } = await api.get('/dashboard/trend-by', { params: { period, groupBy } });
+export const getTrendBy = async (period = 'mes', groupBy = 'costCenter', departmentId) => {
+  const params = { period, groupBy };
+  if (departmentId) params.departmentId = departmentId;
+  const { data } = await api.get('/dashboard/trend-by', { params });
   return data.data; // { trend, groups }
 };
 
