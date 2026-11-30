@@ -20,6 +20,11 @@ export const getTrendBy = async (period = 'mes', groupBy = 'costCenter') => {
   return data.data; // { trend, groups }
 };
 
+export const getMonthAnalysis = async (month) => {
+  const { data } = await api.get('/dashboard/month-analysis', { params: { month } });
+  return data.data; // { label, start, end, summary, byDay, topEmployees, byDepartment, byCostCenter }
+};
+
 export const getTopEmployees = async (period = 'mes') => {
   const { data } = await api.get('/dashboard/top-employees', { params: { period } });
   return data.data.topEmployees;

@@ -448,6 +448,108 @@ router.get('/by-type', onlyJefaturaOrAdmin, async (req, res) => {
   });
 });
 
+// ─── Análisis de un mes específico (período de facturación 21→20) ─────────────
+router.get('/month-analysis', onlyJefaturaOrAdmin, async (req, res) => {
+  const { id: userId, role } = req.user;
+  const month = req.query.month; // 'YYYY-MM' = mes de término del período
+  if (!month || !/^\d{4}-\d{2}$/.test(month)) {
+    return res.status(400).json({ success: false, message: 'Parámetro month inválido (use YYYY-MM)' });
+  }
+
+  const [y, m] = month.split('-').map(Number);
+  const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const startDate = new Date(y, m - 2, 21); // 21 del mes anterior
+  const endDate   = new Date(y, m - 1, 20); // 20 del mes seleccionado
+  const start = fmt(startDate), end = fmt(endDate);
+
+  const scopeArr = await getUserScope(userId, role);
+  const exclude  = notInArray(overtimeRecords.status, [STATUS.RECHAZADO, STATUS.ANULADO]);
+  const where    = and(gte(overtimeRecords.date, start), lte(overtimeRecords.date, end), exclude, ...scopeArr);
+
+  // Tarifas por funcionario
+  const rateRows = await db.select({ id: users.id, hourlyRate: users.hourlyRate }).from(users);
+  const rateMap  = Object.fromEntries(rateRows.map(u => [u.id, u.hourlyRate ?? 5000]));
+
+  // Totales
+  const [tot] = await db.select({ h: sql`COALESCE(SUM(hours_calculated),0)`, c: sql`count(*)` })
+    .from(overtimeRecords).where(where);
+
+  // Costo (horas ponderadas × tarifa)
+  const costRows = await db.select({ userId: overtimeRecords.userId, weighted: sql`COALESCE(SUM(hours_calculated*factor),0)` })
+    .from(overtimeRecords).where(where).groupBy(overtimeRecords.userId);
+  let totalCost = 0;
+  for (const r of costRows) totalCost += parseFloat(r.weighted) * (rateMap[r.userId] ?? 5000);
+
+  // Horas por día (rellena todos los días del rango con 0)
+  const dayRows = await db.select({ date: overtimeRecords.date, hours: sql`COALESCE(SUM(hours_calculated),0)` })
+    .from(overtimeRecords).where(where).groupBy(overtimeRecords.date);
+  const dayMap = Object.fromEntries(dayRows.map(r => [r.date, parseFloat(r.hours)]));
+  const byDay = [];
+  let activeDays = 0;
+  for (let d = new Date(startDate); d <= endDate; d.setDate(d.getDate() + 1)) {
+    const ds = fmt(d);
+    const h  = dayMap[ds] ?? 0;
+    if (h > 0) activeDays++;
+    byDay.push({ date: ds, label: String(d.getDate()), hours: parseFloat(h.toFixed(1)) });
+  }
+
+  // Catálogo de departamentos
+  const deptAll = await db.select({ id: departments.id, code: departments.code, name: departments.name }).from(departments);
+  const deptMap = Object.fromEntries(deptAll.map(d => [d.id, d]));
+
+  // Top funcionarios
+  const empRows = await db.select({ userId: overtimeRecords.userId, hours: sql`COALESCE(SUM(hours_calculated),0)` })
+    .from(overtimeRecords).where(where)
+    .groupBy(overtimeRecords.userId).orderBy(desc(sql`SUM(hours_calculated)`)).limit(10);
+  const topEmployees = [];
+  for (const r of empRows) {
+    const [u] = await db.select({ firstName: users.firstName, lastName: users.lastName, employeeId: users.employeeId, departmentId: users.departmentId })
+      .from(users).where(eq(users.id, r.userId)).limit(1);
+    topEmployees.push({
+      name:       u ? `${u.firstName} ${u.lastName}` : `ID ${r.userId}`,
+      employeeId: u?.employeeId ?? null,
+      department: u?.departmentId ? (deptMap[u.departmentId]?.name ?? null) : null,
+      horas:      parseFloat(parseFloat(r.hours).toFixed(1)),
+    });
+  }
+
+  // Horas por departamento (quién lideró)
+  const deptRows = await db.select({ g: users.departmentId, hours: sql`COALESCE(SUM(hours_calculated),0)` })
+    .from(overtimeRecords).innerJoin(users, eq(overtimeRecords.userId, users.id))
+    .where(where).groupBy(users.departmentId);
+  const byDepartment = deptRows
+    .filter(r => r.g != null && parseFloat(r.hours) > 0)
+    .map(r => ({ name: deptMap[r.g]?.name ?? `#${r.g}`, code: deptMap[r.g]?.code ?? '—', horas: parseFloat(parseFloat(r.hours).toFixed(1)) }))
+    .sort((a, b) => b.horas - a.horas);
+
+  // Horas por centro de costo (administrativo / terreno / …)
+  const ccAll = await db.select({ id: costCenters.id, name: costCenters.name }).from(costCenters);
+  const ccMap = Object.fromEntries(ccAll.map(c => [c.id, c.name]));
+  const ccRows = await db.select({ g: overtimeRecords.costCenterId, hours: sql`COALESCE(SUM(hours_calculated),0)` })
+    .from(overtimeRecords).where(where).groupBy(overtimeRecords.costCenterId);
+  const byCostCenter = ccRows
+    .filter(r => r.g != null && parseFloat(r.hours) > 0)
+    .map(r => ({ name: ccMap[r.g] ?? 'Sin asignar', horas: parseFloat(parseFloat(r.hours).toFixed(1)) }))
+    .sort((a, b) => b.horas - a.horas);
+
+  ok(res, {
+    month,
+    label: endDate.toLocaleDateString('es-CL', { month: 'long', year: 'numeric' }),
+    start, end,
+    summary: {
+      totalHours:      parseFloat(parseFloat(tot?.h ?? 0).toFixed(1)),
+      totalCostCLP:    Math.round(totalCost),
+      records:         Number(tot?.c ?? 0),
+      activeDays,
+      avgPerActiveDay: activeDays ? parseFloat((parseFloat(tot?.h ?? 0) / activeDays).toFixed(1)) : 0,
+    },
+    byDay,
+    topEmployees,
+    byDepartment,
+    byCostCenter,
+  });
+});
+
 // ─── Proyección de costo ──────────────────────────────────────────────────────
 router.get('/cost-projection', onlyJefaturaOrAdmin, async (req, res) => {
   const period = req.query.period || 'mes';

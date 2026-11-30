@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, ComposedChart, Area,
@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   Clock, AlertTriangle, CheckCircle, TrendingUp, TrendingDown,
   AlertOctagon, Users, CalendarDays, BarChart3, PieChart as PieIcon,
+  FileText, Building2,
 } from 'lucide-react';
 import { formatHoursDecimal, formatCLP } from '@/utils/formatters';
 import { useAuth } from '@/context/AuthContext';
@@ -110,6 +111,180 @@ const EmptyChart = ({ text = 'Sin datos suficientes' }) => (
   <div className="flex items-center justify-center h-40 text-muted-foreground text-sm">{text}</div>
 );
 
+// Colores de centros de costo
+const CC_COLORS = {
+  'Terreno': '#3b82f6', 'Administrativo': '#10b981',
+  'Atención de reclamo': '#f59e0b', 'Trabajo operacional': '#8b5cf6',
+};
+
+// Genera los últimos N meses de facturación (rotulados por su mes de término)
+function buildMonthOptions(count = 18) {
+  const now = new Date();
+  let baseY = now.getFullYear();
+  let baseM = now.getMonth();              // mes de término del período en curso
+  if (now.getDate() >= 21) baseM += 1;     // si ya pasó el 21, el período cierra el mes siguiente
+  const opts = [];
+  for (let i = 0; i < count; i++) {
+    const d = new Date(baseY, baseM - i, 1);
+    opts.push({
+      value: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`,
+      label: d.toLocaleDateString('es-CL', { month: 'long', year: 'numeric' }),
+    });
+  }
+  return opts;
+}
+
+// ─── Sección de análisis mensual ──────────────────────────────────────────────
+function MonthAnalysis({ data, isLoading }) {
+  if (isLoading) return <div className="flex items-center justify-center h-64 text-muted-foreground text-sm">Cargando análisis…</div>;
+  if (!data) return <EmptyChart text="Selecciona un mes para analizar" />;
+
+  const { label, start, end, summary, byDay, topEmployees, byDepartment, byCostCenter } = data;
+  const fmtShort = (iso) => iso ? new Date(iso + 'T12:00:00').toLocaleDateString('es-CL', { day: 'numeric', month: 'short' }) : '';
+  const maxEmp  = topEmployees[0]?.horas || 1;
+  const maxDept = byDepartment[0]?.horas || 1;
+  const ccTotal = byCostCenter.reduce((s, c) => s + c.horas, 0) || 1;
+
+  if (summary.records === 0) {
+    return (
+      <Card>
+        <CardContent className="p-10">
+          <EmptyChart text={`Sin horas registradas en ${label}`} />
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Resumen */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <KpiCard
+          title={`Horas — ${label}`}
+          value={formatHoursDecimal(summary.totalHours)}
+          icon={Clock}
+          accent="blue"
+          secondaryValue={(
+            <p className="text-sm font-bold text-emerald-700">
+              {formatCLP(summary.totalCostCLP)}{' '}
+              <span className="text-xs font-normal text-muted-foreground">costo estimado</span>
+            </p>
+          )}
+        />
+        <KpiCard title="Registros" value={summary.records} icon={FileText} accent="indigo" subtitle="en el período" />
+        <KpiCard title="Días con horas" value={summary.activeDays} icon={CalendarDays} accent="emerald" subtitle="días con actividad" />
+        <KpiCard title="Promedio / día activo" value={formatHoursDecimal(summary.avgPerActiveDay)} icon={TrendingUp} accent="purple" />
+      </div>
+
+      {/* Horas por día */}
+      <Card>
+        <ChartHeader icon={BarChart3} title={`Horas por día — ${label}`}>
+          <span className="text-xs text-muted-foreground capitalize">{fmtShort(start)} – {fmtShort(end)}</span>
+        </ChartHeader>
+        <CardContent>
+          <ResponsiveContainer width="100%" height={240}>
+            <BarChart data={byDay} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
+              <defs>
+                <linearGradient id="gradDay" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#60a5fa" />
+                  <stop offset="100%" stopColor="#3b82f6" />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" vertical={false} />
+              <XAxis dataKey="label" tick={{ fontSize: 10 }} axisLine={false} tickLine={false} interval={0} />
+              <YAxis tick={{ fontSize: 11 }} axisLine={false} tickLine={false} allowDecimals={false} />
+              <Tooltip content={<CustomTooltip />} cursor={{ fill: '#f8fafc' }} />
+              <Bar dataKey="hours" name="Horas" fill="url(#gradDay)" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </CardContent>
+      </Card>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* Top funcionarios */}
+        <Card>
+          <ChartHeader icon={Users} title="Funcionarios con más horas" />
+          <CardContent>
+            {topEmployees.length === 0 ? <EmptyChart text="Sin datos" /> : (
+              <div className="space-y-3">
+                {topEmployees.map((emp, i) => (
+                  <div key={`${emp.name}-${i}`} className="flex items-center gap-3">
+                    <span className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold shrink-0 ${i === 0 ? 'bg-amber-100 text-amber-700' : i === 1 ? 'bg-slate-100 text-slate-600' : i === 2 ? 'bg-orange-100 text-orange-700' : 'bg-gray-50 text-muted-foreground'}`}>{i + 1}</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between mb-1 gap-2">
+                        <span className="text-sm font-medium truncate">{emp.name}</span>
+                        <span className="text-sm font-bold tabular-nums shrink-0">{emp.horas.toFixed(1)} hrs</span>
+                      </div>
+                      {emp.department && <p className="text-[11px] text-muted-foreground truncate mb-1">{emp.department}</p>}
+                      <div className="h-2 rounded-full bg-gray-100 overflow-hidden">
+                        <div className="h-full rounded-full bg-gradient-to-r from-blue-400 to-blue-600" style={{ width: `${Math.min(100, (emp.horas / maxEmp) * 100)}%` }} />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Horas por departamento */}
+        <Card>
+          <ChartHeader icon={Building2} title="Horas por departamento" />
+          <CardContent>
+            {byDepartment.length === 0 ? <EmptyChart text="Sin datos" /> : (
+              <div className="space-y-3">
+                {byDepartment.slice(0, 8).map((d, i) => (
+                  <div key={`${d.code}-${i}`} className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between mb-1 gap-2">
+                      <span className="text-sm font-medium truncate" title={d.name}>
+                        {i === 0 && <span className="mr-1">🏆</span>}{d.name}
+                      </span>
+                      <span className="text-sm font-bold tabular-nums shrink-0">{d.horas.toFixed(1)} hrs</span>
+                    </div>
+                    <div className="h-2 rounded-full bg-gray-100 overflow-hidden">
+                      <div className={`h-full rounded-full ${i === 0 ? 'bg-gradient-to-r from-emerald-400 to-emerald-600' : 'bg-gradient-to-r from-slate-300 to-slate-400'}`} style={{ width: `${Math.min(100, (d.horas / maxDept) * 100)}%` }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Administrativo vs. Terreno */}
+      <Card>
+        <ChartHeader icon={PieIcon} title="Administrativo vs. Terreno (centro de costo)" />
+        <CardContent>
+          {byCostCenter.length === 0 ? <EmptyChart text="Sin datos" /> : (
+            <div className="flex flex-col sm:flex-row items-center gap-6">
+              <ResponsiveContainer width="55%" height={200} minWidth={180}>
+                <PieChart>
+                  <Pie data={byCostCenter} dataKey="horas" nameKey="name" cx="50%" cy="50%" innerRadius={48} outerRadius={80} paddingAngle={2} label={({ percent }) => `${(percent * 100).toFixed(0)}%`} labelLine={false}>
+                    {byCostCenter.map((entry, i) => (
+                      <Cell key={entry.name} fill={CC_COLORS[entry.name] ?? COLORS[i % COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(v) => [`${v.toFixed(1)} hrs`, 'Horas']} />
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="flex flex-col gap-2.5 flex-1 w-full">
+                {byCostCenter.map((c, i) => (
+                  <div key={c.name} className="flex items-center gap-2">
+                    <div className="h-3 w-3 rounded-full shrink-0" style={{ background: CC_COLORS[c.name] ?? COLORS[i % COLORS.length] }} />
+                    <span className="text-sm font-medium flex-1 min-w-0 truncate">{c.name}</span>
+                    <span className="text-sm text-muted-foreground tabular-nums">{c.horas.toFixed(1)} hrs · {Math.round((c.horas / ccTotal) * 100)}%</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
 // ─── Página principal ─────────────────────────────────────────────────────────
 export default function Dashboard() {
   const { user } = useAuth();
@@ -119,43 +294,55 @@ export default function Dashboard() {
   const [period, setPeriod] = useState('mes');
   const [trendGroupBy, setTrendGroupBy] = useState('costCenter');
 
+  const monthOptions = useMemo(() => buildMonthOptions(18), []);
+  const [analysisMonth, setAnalysisMonth] = useState(() => monthOptions[0]?.value);
+  const isMonthMode = period === 'mesEspecifico';
+
   const { data: kpis, isLoading: kpisLoading } = useQuery({
     queryKey: ['dashboard-kpis', period],
     queryFn: () => dashboardService.getKpis(period),
     refetchInterval: 60_000,
+    enabled: !isMonthMode,
   });
 
   const { data: trend = [] } = useQuery({
     queryKey: ['dashboard-trend', period],
     queryFn: () => dashboardService.getMonthlyTrend(period),
-    enabled: isJefaturaOrAdmin,
+    enabled: isJefaturaOrAdmin && !isMonthMode,
   });
 
   const { data: byCostCenter = [] } = useQuery({
     queryKey: ['dashboard-cc', period],
     queryFn: () => dashboardService.getByCostCenter(period),
-    enabled: isJefaturaOrAdmin,
+    enabled: isJefaturaOrAdmin && !isMonthMode,
   });
 
   const { data: topEmployees = [] } = useQuery({
     queryKey: ['dashboard-top', period],
     queryFn: () => dashboardService.getTopEmployees(period),
-    enabled: isJefaturaOrAdmin,
+    enabled: isJefaturaOrAdmin && !isMonthMode,
   });
 
   const { data: byType = [] } = useQuery({
     queryKey: ['dashboard-type', period],
     queryFn: () => dashboardService.getByType(period),
-    enabled: isJefaturaOrAdmin,
+    enabled: isJefaturaOrAdmin && !isMonthMode,
   });
 
   const { data: trendBySeries } = useQuery({
     queryKey: ['dashboard-trend-by', period, trendGroupBy],
     queryFn: () => dashboardService.getTrendBy(period, trendGroupBy),
-    enabled: isJefaturaOrAdmin,
+    enabled: isJefaturaOrAdmin && !isMonthMode,
   });
   const trendBy       = trendBySeries?.trend  ?? [];
   const trendByGroups = trendBySeries?.groups ?? [];
+
+  // Análisis de un mes específico
+  const { data: monthData, isLoading: monthLoading } = useQuery({
+    queryKey: ['dashboard-month', analysisMonth],
+    queryFn: () => dashboardService.getMonthAnalysis(analysisMonth),
+    enabled: isJefaturaOrAdmin && isMonthMode && !!analysisMonth,
+  });
 
   // Meta máxima de horas por período — configurable en Configuración del sistema
   const { data: sysConfig } = useQuery({
@@ -166,7 +353,7 @@ export default function Dashboard() {
   });
   const maxPeriodHours = parseFloat(sysConfig?.max_period_hours ?? 1200);
 
-  if (kpisLoading) return <PageLoader />;
+  if (!isMonthMode && kpisLoading) return <PageLoader />;
 
   const approvalRate = kpis
     ? kpis.approvedMonth + kpis.pendingCount > 0
@@ -205,7 +392,9 @@ export default function Dashboard() {
           <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
           <p className="text-muted-foreground text-sm mt-0.5">
             Bienvenido/a, {user?.firstName}.{' '}
-            {period === 'mes' && kpis?.currentPeriodLabel ? (
+            {isMonthMode ? (
+              <>Análisis mensual — <span className="font-medium text-foreground">elige un mes para ver su detalle</span></>
+            ) : period === 'mes' && kpis?.currentPeriodLabel ? (
               <>
                 Período{' '}
                 <span className="font-semibold text-foreground capitalize">{kpis.currentPeriodLabel}</span>
@@ -218,19 +407,38 @@ export default function Dashboard() {
             )}
           </p>
         </div>
-        <Select value={period} onValueChange={setPeriod}>
-          <SelectTrigger className="w-[170px] gap-2">
-            <CalendarDays className="h-4 w-4 text-muted-foreground shrink-0" />
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="mes">Este mes</SelectItem>
-            <SelectItem value="anio">Este año</SelectItem>
-            <SelectItem value="historico">Histórico</SelectItem>
-          </SelectContent>
-        </Select>
+        <div className="flex items-center gap-2">
+          {isMonthMode && (
+            <Select value={analysisMonth} onValueChange={setAnalysisMonth}>
+              <SelectTrigger className="w-[160px] capitalize">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {monthOptions.map((o) => (
+                  <SelectItem key={o.value} value={o.value} className="capitalize">{o.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <Select value={period} onValueChange={setPeriod}>
+            <SelectTrigger className="w-[170px] gap-2">
+              <CalendarDays className="h-4 w-4 text-muted-foreground shrink-0" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="mes">Este mes</SelectItem>
+              <SelectItem value="anio">Este año</SelectItem>
+              <SelectItem value="historico">Histórico</SelectItem>
+              {isJefaturaOrAdmin && <SelectItem value="mesEspecifico">Mes específico</SelectItem>}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
+      {isMonthMode ? (
+        <MonthAnalysis data={monthData} isLoading={monthLoading} />
+      ) : (
+      <>
       {/* ── KPIs ────────────────────────────────────────────────────────────── */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard
@@ -543,6 +751,8 @@ export default function Dashboard() {
             </div>
           </CardContent>
         </Card>
+      )}
+      </>
       )}
     </div>
   );
