@@ -270,7 +270,9 @@ router.get('/monthly-trend', onlyJefaturaOrAdmin, async (req, res) => {
   const period     = req.query.period || 'mes';
   const teamFilter = await getUserScope(userId, role);
   const periods    = billingPeriodsList(period);
-  const exclude    = notInArray(overtimeRecords.status, [STATUS.RECHAZADO, STATUS.ANULADO]);
+  // Se excluyen solo las ANULADAS. Las RECHAZADAS se separan en su propia serie
+  // (`rechazadas`) para poder revisar el volumen completo sin inflar el total válido.
+  const exclude    = notInArray(overtimeRecords.status, [STATUS.ANULADO]);
 
   // Consultas secuenciales — libsql/Turso no soporta concurrencia
   const data = [];
@@ -278,15 +280,17 @@ router.get('/monthly-trend', onlyJefaturaOrAdmin, async (req, res) => {
     const base  = and(gte(overtimeRecords.date, p.start), lte(overtimeRecords.date, p.end), exclude);
     const where = teamFilter.length ? and(...teamFilter, base) : base;
     const [row] = await db.select({
-      hours:    sql`COALESCE(SUM(hours_calculated),0)`,
-      count:    sql`count(*)`,
-      approved: sql`SUM(CASE WHEN status='APROBADO' THEN 1 ELSE 0 END)`,
+      hours:       sql`COALESCE(SUM(CASE WHEN status <> 'RECHAZADO' THEN hours_calculated ELSE 0 END),0)`,
+      rejected:    sql`COALESCE(SUM(CASE WHEN status =  'RECHAZADO' THEN hours_calculated ELSE 0 END),0)`,
+      count:       sql`SUM(CASE WHEN status <> 'RECHAZADO' THEN 1 ELSE 0 END)`,
+      approved:    sql`SUM(CASE WHEN status =  'APROBADO'  THEN 1 ELSE 0 END)`,
     }).from(overtimeRecords).where(where);
     data.push({
-      month:     p.label,
-      horas:     parseFloat(row?.hours ?? 0),
-      registros: Number(row?.count ?? 0),
-      aprobados: Number(row?.approved ?? 0),
+      month:      p.label,
+      horas:      parseFloat(row?.hours ?? 0),
+      rechazadas: parseFloat(row?.rejected ?? 0),
+      registros:  Number(row?.count ?? 0),
+      aprobados:  Number(row?.approved ?? 0),
     });
   }
 

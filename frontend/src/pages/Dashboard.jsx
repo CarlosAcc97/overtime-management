@@ -593,8 +593,9 @@ export default function Dashboard() {
                         }}
                       />
                     )}
-                    <Area type="monotone" dataKey="horas" name="Horas" stroke="#3b82f6" strokeWidth={2.5} fill="url(#gradHoras)" dot={{ r: 3 }} activeDot={{ r: 5 }} />
+                    <Area type="monotone" dataKey="horas" name="Horas válidas" stroke="#3b82f6" strokeWidth={2.5} fill="url(#gradHoras)" dot={{ r: 3 }} activeDot={{ r: 5 }} />
                     <Line type="monotone" dataKey="aprobados" name="Aprobados" stroke="#10b981" strokeWidth={2} strokeDasharray="5 5" dot={{ r: 3 }} />
+                    <Line type="monotone" dataKey="rechazadas" name="Rechazadas" stroke="#f43f5e" strokeWidth={2} dot={{ r: 3 }} />
                   </ComposedChart>
                 </ResponsiveContainer>
               )}
