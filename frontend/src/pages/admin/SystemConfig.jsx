@@ -33,6 +33,7 @@ const configSchema = z.object({
   pending_alert_hours:       z.coerce.number().min(1).max(168, 'Máximo 168 hrs (1 semana)'),
   min_minutes_for_approval:  z.coerce.number().min(1, 'Mínimo 1 minuto').max(120, 'Máximo 120 minutos'),
   max_period_hours:          z.coerce.number().min(1, 'Mínimo 1 hora').max(100000, 'Valor demasiado alto'),
+  max_backdate_days:         z.coerce.number().min(1, 'Mínimo 1 día').max(3650, 'Máximo 3650 días'),
 }).superRefine((d, ctx) => {
   if (d.max_daily_hours_warning <= d.max_daily_hours_soft) {
     ctx.addIssue({
@@ -131,6 +132,13 @@ const CONFIG_GROUPS = [
         unit: 'horas',
         min: 1, max: 168, step: 1,
       },
+      {
+        key: 'max_backdate_days',
+        label: 'Antigüedad máxima para registrar',
+        description: 'Días hacia atrás permitidos al ingresar horas extras. Súbelo para corregir o cargar meses pasados; vuelve a bajarlo después.',
+        unit: 'días',
+        min: 1, max: 3650, step: 1,
+      },
     ],
   },
 ];
@@ -155,6 +163,7 @@ export default function SystemConfig() {
       default_hourly_rate:     5000,
       pending_alert_hours:     48,
       max_period_hours:        1200,
+      max_backdate_days:       30,
     },
   });
 
@@ -170,6 +179,7 @@ export default function SystemConfig() {
         default_hourly_rate:      parseFloat(config.default_hourly_rate      ?? 5000),
         pending_alert_hours:      parseFloat(config.pending_alert_hours      ?? 48),
         max_period_hours:         parseFloat(config.max_period_hours         ?? 1200),
+        max_backdate_days:        parseFloat(config.max_backdate_days        ?? 30),
       });
     }
   }, [config, reset]);

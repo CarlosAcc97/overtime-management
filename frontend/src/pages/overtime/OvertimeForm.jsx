@@ -5,7 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import * as overtimeService from '@/services/overtime.service';
-import { getUsers, getCostCenters } from '@/services/users.service';
+import { getUsers, getCostCenters, getSystemConfig } from '@/services/users.service';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -43,9 +43,9 @@ const calcHours = (start, end) => {
 };
 
 const today = () => new Date().toISOString().slice(0, 10);
-const minDate = () => {
+const backDate = (days) => {
   const d = new Date();
-  d.setDate(d.getDate() - 30);
+  d.setDate(d.getDate() - (Number(days) || 30));
   return d.toISOString().slice(0, 10);
 };
 
@@ -119,6 +119,15 @@ export default function OvertimeForm() {
     queryKey: ['cost-centers'],
     queryFn: getCostCenters,
   });
+
+  // Antigüedad máxima configurable para registrar horas hacia atrás
+  const { data: sysConfig } = useQuery({
+    queryKey: ['system-config'],
+    queryFn: getSystemConfig,
+    staleTime: 5 * 60 * 1000,
+  });
+  const maxBackdate = parseInt(sysConfig?.max_backdate_days ?? 30);
+  const minDateStr  = backDate(maxBackdate);
 
   const selectedType = overtimeTypes.find(t => t.code === watchOvertimeType);
 
@@ -246,7 +255,7 @@ export default function OvertimeForm() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               <div className="space-y-1">
                 <Label>Fecha *</Label>
-                <Input type="date" max={today()} min={minDate()} {...register('date')} />
+                <Input type="date" max={today()} min={minDateStr} {...register('date')} />
                 <FieldError name="date" />
               </div>
               <div className="space-y-1">

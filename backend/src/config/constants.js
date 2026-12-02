@@ -58,6 +58,7 @@ export const DEFAULT_CONFIG = {
   pending_alert_hours: '48',          // alerta si pendiente > N horas
   min_minutes_for_approval: '15',     // mínimo de minutos para requerir aprobación de jefatura
   max_period_hours: '1200',           // meta máx. de horas extras por período (línea de referencia en el gráfico)
+  max_backdate_days: '30',            // antigüedad máx. (días) para registrar horas hacia atrás
 };
 
 // ─── Zona horaria del sistema ─────────────────────────────────────────────────

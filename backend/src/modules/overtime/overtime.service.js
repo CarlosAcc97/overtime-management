@@ -120,8 +120,11 @@ export const create = async (data, requester, ip) => {
   const daysAgo = daysFromToday(date);
   if (daysAgo < 0) throw createError('No se puede registrar horas extras en fechas futuras', 400);
 
-  // ── Regla: máx 30 días atrás ──
-  if (daysAgo > 30) throw createError('Solo se pueden registrar horas de los últimos 30 días', 400);
+  // ── Regla: antigüedad máxima configurable (por defecto 30 días) ──
+  const maxBackdate = parseInt(await getConfigValue('max_backdate_days', 30));
+  if (daysAgo > maxBackdate) {
+    throw createError(`Solo se pueden registrar horas de los últimos ${maxBackdate} días`, 400);
+  }
 
   // ── Calcular horas ──
   const hoursCalculated = calcHours(startTime, endTime);
