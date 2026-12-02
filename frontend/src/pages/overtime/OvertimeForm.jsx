@@ -184,10 +184,22 @@ export default function OvertimeForm() {
             {isEdit ? 'Editar registro de horas extras' : 'Ingresar horas extras'}
           </h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Solo días de los últimos 30 días · La actividad la completa la jefatura al validar
+            Solo días de los últimos {maxBackdate} días · La actividad la completa la jefatura al validar
           </p>
         </div>
       </div>
+
+      {/* Aviso al editar un registro ya aprobado */}
+      {isEdit && recordData?.status === 'APROBADO' && (
+        <Alert>
+          <AlertCircle className="h-4 w-4" />
+          <AlertDescription className="text-sm">
+            Estás editando un registro <strong>ya aprobado</strong>. Al guardar, los cambios se aplican
+            directamente y el registro <strong>se mantiene aprobado</strong> (sin nueva validación de la jefatura).
+            La corrección queda en el registro de auditoría.
+          </AlertDescription>
+        </Alert>
+      )}
 
       {/* Alerta en tiempo real */}
       {alertInfo && (

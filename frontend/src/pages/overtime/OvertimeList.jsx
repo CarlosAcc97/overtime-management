@@ -325,7 +325,7 @@ export default function OvertimeList() {
   const records    = data?.data ?? [];
   const pagination = data?.pagination;
 
-  const canEdit   = (r) => ['PENDIENTE', 'ACLARACION_SOLICITADA', 'RECHAZADO'].includes(r.status);
+  const canEdit   = (r) => ['PENDIENTE', 'ACLARACION_SOLICITADA', 'RECHAZADO', 'APROBADO'].includes(r.status);
   const canCancel = (r) => {
     if (r.status === 'ANULADO') return false;
     // Un rechazado puede anularse, pero solo admin/jefatura (p. ej. errores de digitación)

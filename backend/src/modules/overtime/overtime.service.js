@@ -213,12 +213,12 @@ export const create = async (data, requester, ip) => {
 export const update = async (id, data, requester, ip) => {
   const existing = await findById(id);
 
-  // Editable por el admin: pendiente, en aclaración o rechazado (para corregir
-  // errores de digitación). Al editar un rechazado vuelve a PENDIENTE y la
-  // jefatura lo revisa de nuevo.
-  const EDITABLE = [STATUS.PENDIENTE, STATUS.ACLARACION_SOLICITADA, STATUS.RECHAZADO];
+  // Editable por el admin: pendiente, en aclaración, rechazado o aprobado
+  // (para corregir diferencias de horas). Un rechazado vuelve a PENDIENTE; un
+  // aprobado se mantiene APROBADO (corrección directa, ver más abajo).
+  const EDITABLE = [STATUS.PENDIENTE, STATUS.ACLARACION_SOLICITADA, STATUS.RECHAZADO, STATUS.APROBADO];
   if (!EDITABLE.includes(existing.status)) {
-    throw createError(`Solo se pueden editar registros en estado PENDIENTE, ACLARACIÓN SOLICITADA o RECHAZADO. Estado actual: ${existing.status}`, 409);
+    throw createError(`No se puede editar un registro en estado ${existing.status}.`, 409);
   }
 
   const { date, startTime, endTime, overtimeType, costCenterId } = data;
@@ -239,7 +239,11 @@ export const update = async (id, data, requester, ip) => {
   const alertResult = await calculateAlertLevel(targetUserId, date, hoursCalculated, parseInt(id));
   const { alertLevel, requiresDoubleValidation, weeklyHours, monthlyHours } = alertResult;
 
-  const newStatus = alertLevel === ALERT_LEVELS.CRITICA ? STATUS.RETENIDO : STATUS.PENDIENTE;
+  // Un aprobado editado se mantiene APROBADO (corrección directa del admin, sin
+  // re-aprobación). El resto recalcula estado: crítico → RETENIDO, si no PENDIENTE.
+  const newStatus = existing.status === STATUS.APROBADO
+    ? STATUS.APROBADO
+    : (alertLevel === ALERT_LEVELS.CRITICA ? STATUS.RETENIDO : STATUS.PENDIENTE);
 
   await db.update(overtimeRecords).set({
     date, startTime, endTime, hoursCalculated, overtimeType, factor, costCenterId,
